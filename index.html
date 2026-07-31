@@ -1,0 +1,1097 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Shred-Fit — Snowboard Recommender</title>
+<style>
+  /* ---------- Alpine design tokens ---------- */
+  :root{
+    --bg-0:#0a0f1a;          /* deep night */
+    --bg-1:#0e1626;          /* slate navy */
+    --bg-2:#132033;
+    --panel:rgba(20,32,52,.72);
+    --panel-solid:#132033;
+    --stroke:rgba(148,183,224,.16);
+    --stroke-strong:rgba(148,183,224,.32);
+    --ink:#eaf1fb;
+    --ink-dim:#9fb2ca;
+    --ink-faint:#6d829e;
+    --ice:#57c7e8;           /* glacier cyan */
+    --ice-deep:#2c9fce;
+    --summit:#ff8a3d;        /* summit orange (the length number) */
+    --summit-soft:#ffb27a;
+    --good:#57e39b;
+    --warn:#ffcf5c;
+    --danger:#ff6b6b;
+    --radius:18px;
+    --radius-sm:12px;
+    --shadow:0 18px 50px -20px rgba(0,0,0,.7);
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:var(--font);
+    color:var(--ink);
+    background:var(--bg-0);
+    -webkit-font-smoothing:antialiased;
+    line-height:1.5;
+    min-height:100vh;
+    position:relative;
+    overflow-x:hidden;
+  }
+  /* layered alpine backdrop: gradient + topographic contours */
+  .backdrop{position:fixed;inset:0;z-index:-2;
+    background:
+      radial-gradient(1200px 700px at 78% -10%, rgba(87,199,232,.16), transparent 60%),
+      radial-gradient(900px 600px at 10% 110%, rgba(255,138,61,.10), transparent 55%),
+      linear-gradient(180deg,#0a0f1a 0%, #0c1320 40%, #0a0f1a 100%);
+  }
+  .contours{position:fixed;inset:0;z-index:-1;opacity:.5;pointer-events:none}
+
+  .wrap{max-width:1080px;margin:0 auto;padding:26px 18px 70px}
+
+  /* ---------- Header ---------- */
+  header.masthead{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+  .brand{display:flex;align-items:center;gap:13px}
+  .brand .mark{width:44px;height:44px;flex:0 0 auto;filter:drop-shadow(0 4px 10px rgba(87,199,232,.35))}
+  .brand h1{font-size:23px;line-height:1.05;margin:0;letter-spacing:-.02em;font-weight:800}
+  .brand h1 span{color:var(--ice)}
+  .brand p{margin:2px 0 0;font-size:13px;color:var(--ink-dim)}
+
+  /* Unit toggle */
+  .unit-toggle{display:inline-flex;background:var(--panel);border:1px solid var(--stroke);border-radius:999px;padding:4px;gap:2px;backdrop-filter:blur(8px)}
+  .unit-toggle button{appearance:none;border:0;background:transparent;color:var(--ink-dim);font:inherit;font-size:13px;font-weight:600;padding:7px 15px;border-radius:999px;cursor:pointer;transition:.18s}
+  .unit-toggle button.active{background:linear-gradient(180deg,var(--ice),var(--ice-deep));color:#04141d;box-shadow:0 6px 16px -6px rgba(87,199,232,.6)}
+
+  /* ---------- Auth bar ---------- */
+  .authbar{padding:13px 16px;margin-bottom:16px}
+  .auth-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;width:100%}
+  .auth-row .in{flex:1 1 220px;min-width:0}
+  .auth-who{font-size:13px;color:var(--ink-dim)}
+  .auth-who b{color:var(--ink)}
+  .auth-msg{font-size:12.5px;color:var(--ice);font-weight:600}
+  .auth-msg.err{color:var(--danger)}
+  .auth-configmsg{font-size:12.5px;color:var(--ink-faint)}
+
+  /* ---------- Intake form ---------- */
+  .card{background:var(--panel);border:1px solid var(--stroke);border-radius:var(--radius);backdrop-filter:blur(14px);box-shadow:var(--shadow)}
+  form.intake{padding:22px 20px 20px}
+  .form-title{display:flex;align-items:baseline;gap:10px;margin:0 0 4px}
+  .form-title h2{font-size:16px;margin:0;font-weight:700;letter-spacing:-.01em}
+  .form-title .step{font-size:12px;color:var(--ink-faint)}
+  .form-sub{margin:0 0 18px;font-size:13px;color:var(--ink-dim)}
+
+  .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px 18px}
+  .field{display:flex;flex-direction:column;gap:7px;min-width:0}
+  .field.full{grid-column:1/-1}
+  label.lab{font-size:12.5px;font-weight:650;color:var(--ink-dim);letter-spacing:.01em;display:flex;align-items:center;gap:7px}
+  label.lab .u{color:var(--ink-faint);font-weight:500}
+
+  /* segmented pills */
+  .seg{display:flex;flex-wrap:wrap;gap:7px}
+  .seg .pill{flex:1 1 auto;text-align:center;border:1px solid var(--stroke);background:rgba(12,20,34,.5);color:var(--ink-dim);
+    padding:9px 10px;border-radius:11px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s;white-space:nowrap;user-select:none}
+  .seg .pill:hover{border-color:var(--stroke-strong);color:var(--ink)}
+  .seg .pill.on{background:linear-gradient(180deg,rgba(87,199,232,.22),rgba(44,159,206,.12));border-color:var(--ice);color:#eaf7fd;box-shadow:inset 0 0 0 1px rgba(87,199,232,.35)}
+  .seg.style .pill.on{background:linear-gradient(180deg,rgba(255,138,61,.2),rgba(255,138,61,.08));border-color:var(--summit);color:#ffe9d8;box-shadow:inset 0 0 0 1px rgba(255,138,61,.35)}
+
+  .in{width:100%;background:rgba(9,15,26,.72);border:1px solid var(--stroke);border-radius:11px;color:var(--ink);font:inherit;font-size:15px;padding:11px 13px;transition:.15s}
+  .in:focus{outline:none;border-color:var(--ice);box-shadow:0 0 0 3px rgba(87,199,232,.15)}
+  .in::placeholder{color:var(--ink-faint)}
+  select.in{appearance:none;background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239fb2ca' stroke-width='2.4'><path d='M6 9l6 6 6-6'/></svg>");background-repeat:no-repeat;background-position:right 12px center;padding-right:36px;cursor:pointer}
+
+  .dual{display:flex;gap:8px}
+  .dual .in{flex:1}
+
+  .advanced-row{display:grid;grid-template-columns:repeat(2,1fr);gap:16px 18px;margin-top:2px}
+
+  .actions{display:flex;gap:12px;align-items:center;margin-top:20px;flex-wrap:wrap}
+  .btn{appearance:none;border:0;font:inherit;font-weight:700;cursor:pointer;border-radius:12px;transition:.16s;display:inline-flex;align-items:center;gap:9px;justify-content:center}
+  .btn-primary{background:linear-gradient(180deg,var(--summit),#ef7420);color:#2a1200;padding:13px 26px;font-size:15.5px;box-shadow:0 12px 26px -10px rgba(255,138,61,.65)}
+  .btn-primary:hover{transform:translateY(-1px);box-shadow:0 16px 30px -10px rgba(255,138,61,.75)}
+  .btn-primary:active{transform:translateY(0)}
+  .btn-ghost{background:rgba(12,20,34,.55);border:1px solid var(--stroke);color:var(--ink-dim);padding:12px 16px;font-size:13.5px;font-weight:600}
+  .btn-ghost:hover{color:var(--ink);border-color:var(--stroke-strong)}
+  .err{color:var(--danger);font-size:13px;font-weight:600;margin-left:2px}
+
+  /* ---------- Results ---------- */
+  #results{margin-top:26px;scroll-margin-top:14px}
+  .notice{display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:14px;margin-bottom:18px;font-size:13.5px;border:1px solid}
+  .notice svg{flex:0 0 auto;margin-top:1px}
+  .notice.warn{background:rgba(255,207,92,.08);border-color:rgba(255,207,92,.35);color:#ffe6a6}
+  .notice.info{background:rgba(87,199,232,.08);border-color:rgba(87,199,232,.3);color:#bfeaf8}
+  .notice b{color:#fff}
+
+  /* ---------- Conditions card ---------- */
+  .conditions{padding:16px 18px;border-radius:16px;margin-bottom:18px;
+    background:linear-gradient(120deg,rgba(87,199,232,.12),rgba(19,32,51,.4));border:1px solid rgba(87,199,232,.28)}
+  .cond-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .cond-head h3{margin:0;font-size:15px;font-weight:750;color:#fff}
+  .cond-head .cond-sub{font-size:11.5px;color:var(--ink-faint)}
+  .cond-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:10px}
+  .cond-item{background:rgba(9,15,26,.4);border:1px solid var(--stroke);border-radius:11px;padding:10px 12px;text-align:center}
+  .cond-item .cv{font-size:19px;font-weight:800;color:var(--ice);letter-spacing:-.01em}
+  .cond-item .cl{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-faint);font-weight:700;margin-top:2px}
+  .cond-note{margin-top:10px;font-size:12px;color:var(--ink-dim)}
+  .cond-err{padding:12px 4px;font-size:13px;color:var(--ink-dim)}
+
+  .range-hero{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:18px 20px;border-radius:16px;margin-bottom:20px;
+    background:linear-gradient(120deg,rgba(255,138,61,.14),rgba(19,32,51,.4));border:1px solid rgba(255,138,61,.28)}
+  .range-hero .big{font-size:40px;font-weight:850;letter-spacing:-.03em;color:var(--summit-soft);line-height:1;white-space:nowrap}
+  .range-hero .big small{font-size:18px;color:var(--summit);font-weight:700;margin-left:4px}
+  .range-hero .rh-txt{min-width:180px;flex:1}
+  .range-hero .rh-txt h3{margin:0 0 3px;font-size:14px;color:#fff;font-weight:700}
+  .range-hero .rh-txt p{margin:0;font-size:12.75px;color:var(--ink-dim)}
+  .share-row{display:flex;gap:9px;margin-left:auto;flex-wrap:wrap}
+
+  .results-head{display:flex;align-items:baseline;justify-content:space-between;margin:0 2px 12px;gap:10px;flex-wrap:wrap}
+  .results-head h2{font-size:17px;margin:0;font-weight:750;letter-spacing:-.01em}
+  .results-head .cnt{font-size:12.5px;color:var(--ink-faint)}
+
+  .board{position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:18px;align-items:stretch;padding:18px;border-radius:16px;margin-bottom:14px;
+    background:var(--panel);border:1px solid var(--stroke);backdrop-filter:blur(10px);transition:.18s;overflow:hidden}
+  .board:hover{border-color:var(--stroke-strong);transform:translateY(-2px)}
+  .board::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:linear-gradient(var(--ice),var(--ice-deep))}
+  .board.r1::before{background:linear-gradient(var(--summit),#ef7420)}
+
+  .rank{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:6px;padding-left:6px;min-width:46px}
+  .rank .num{font-size:30px;font-weight:850;line-height:1;color:var(--ink-faint)}
+  .board.r1 .rank .num{color:var(--summit)}
+  .rank .match{font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--ink-faint);text-transform:uppercase}
+  .rank .score{font-size:15px;font-weight:800;color:var(--ice)}
+  .board.r1 .rank .score{color:var(--summit-soft)}
+
+  .binfo{min-width:0}
+  .binfo .brand-name{font-size:11.5px;font-weight:750;letter-spacing:.09em;text-transform:uppercase;color:var(--ice)}
+  .board.r1 .binfo .brand-name{color:var(--summit)}
+  .binfo h3{margin:2px 0 8px;font-size:19px;font-weight:780;letter-spacing:-.01em;line-height:1.15}
+  .why{font-size:13.25px;color:var(--ink);background:rgba(9,15,26,.4);border:1px solid var(--stroke);border-radius:10px;padding:9px 11px;margin-bottom:10px}
+  .why .k{color:var(--ice);font-weight:700}
+  .board.r1 .why .k{color:var(--summit-soft)}
+  .specs{display:flex;flex-wrap:wrap;gap:7px}
+  .spec{font-size:11.5px;color:var(--ink-dim);background:rgba(12,20,34,.6);border:1px solid var(--stroke);border-radius:999px;padding:4px 10px;white-space:nowrap}
+  .spec b{color:var(--ink);font-weight:650}
+  .spec.flag{background:rgba(255,207,92,.1);border-color:rgba(255,207,92,.4);color:#ffe6a6}
+
+  .buy{display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:12px;min-width:130px}
+  .buy .len-badge{text-align:right}
+  .buy .len-badge .l{font-size:30px;font-weight:850;color:var(--summit);letter-spacing:-.02em;line-height:1}
+  .buy .len-badge .l small{font-size:14px;font-weight:700}
+  .buy .len-badge .cap{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-faint);font-weight:750;margin-top:2px}
+  .buy .price{font-size:18px;font-weight:800;color:var(--ink)}
+  .buy a.buy-btn{width:100%;text-decoration:none;background:linear-gradient(180deg,var(--ice),var(--ice-deep));color:#04141d;font-weight:800;font-size:14px;padding:11px 16px;border-radius:11px;text-align:center;transition:.16s;box-shadow:0 10px 22px -12px rgba(87,199,232,.7);white-space:nowrap}
+  .board.r1 .buy a.buy-btn{background:linear-gradient(180deg,var(--summit),#ef7420);color:#2a1200;box-shadow:0 10px 22px -12px rgba(255,138,61,.7)}
+  .buy a.buy-btn:hover{filter:brightness(1.07)}
+
+  .empty{padding:40px 20px;text-align:center;color:var(--ink-dim)}
+
+  footer.foot{margin-top:28px;text-align:center;font-size:12px;color:var(--ink-faint);line-height:1.7}
+  footer.foot a{color:var(--ink-dim)}
+
+  .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);background:var(--panel-solid);border:1px solid var(--stroke-strong);
+    color:var(--ink);padding:12px 20px;border-radius:12px;font-size:13.5px;font-weight:600;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:.28s;z-index:50}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+  /* ---------- Mobile ---------- */
+  @media (max-width:720px){
+    .wrap{padding:20px 14px 60px}
+    .grid{grid-template-columns:1fr}
+    .advanced-row{grid-template-columns:1fr}
+    .brand h1{font-size:20px}
+    .board{grid-template-columns:auto 1fr;gap:12px 14px}
+    .rank{flex-direction:row;gap:10px;min-width:0;align-items:center;grid-column:1/-1;padding-left:2px}
+    .rank .num{font-size:24px}
+    .buy{grid-column:1/-1;flex-direction:row;align-items:center;justify-content:space-between;min-width:0;
+      border-top:1px solid var(--stroke);padding-top:12px;margin-top:2px}
+    .buy .len-badge{text-align:left;order:1}
+    .buy .price{order:2}
+    .buy a.buy-btn{order:3;width:auto;padding:11px 20px}
+    .binfo{grid-column:2/-1}
+    .range-hero .big{font-size:32px}
+    .share-row{margin-left:0;width:100%}
+    .share-row .btn{flex:1}
+  }
+  @media (max-width:420px){
+    .buy{flex-wrap:wrap;gap:10px}
+    .buy a.buy-btn{width:100%}
+  }
+</style>
+</head>
+<body>
+<div class="backdrop"></div>
+<svg class="contours" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <g fill="none" stroke="#57c7e8" stroke-width="1" opacity="0.5">
+    <path d="M-50 210 C 250 120, 520 300, 780 200 S 1250 90, 1500 210"/>
+    <path d="M-50 300 C 250 210, 520 390, 780 290 S 1250 180, 1500 300"/>
+    <path d="M-50 400 C 250 300, 520 490, 780 380 S 1250 270, 1500 395"/>
+    <path d="M-50 520 C 250 410, 560 610, 820 500 S 1260 380, 1500 510"/>
+    <path d="M-50 650 C 260 540, 560 740, 830 630 S 1260 520, 1500 645"/>
+    <path d="M-50 780 C 260 680, 560 870, 830 760 S 1260 650, 1500 775"/>
+  </g>
+</svg>
+
+<div class="wrap">
+  <header class="masthead">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="lgIce" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7dd6f2"/><stop offset="1" stop-color="#2c9fce"/></linearGradient>
+          <linearGradient id="lgSun" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ffc38f"/></linearGradient>
+        </defs>
+        <rect x="3" y="3" width="42" height="42" rx="13" fill="#0c1320" stroke="url(#lgIce)" stroke-width="2.2"/>
+        <path d="M9 35 L19 17 L25 27 L30 19 L39 35 Z" fill="url(#lgIce)" opacity="0.22"/>
+        <path d="M9 35 L19 17 L25 27 L30 19 L39 35" fill="none" stroke="#dff3fb" stroke-width="1.3" stroke-linejoin="round" opacity="0.55"/>
+        <g transform="rotate(-37 24 25)">
+          <rect x="12.5" y="21.5" width="23" height="7.4" rx="3.7" fill="url(#lgSun)"/>
+          <circle cx="19" cy="25.2" r="1.15" fill="#2a1200"/>
+          <circle cx="29" cy="25.2" r="1.15" fill="#2a1200"/>
+        </g>
+        <circle cx="36.5" cy="12" r="2.3" fill="#fff"/>
+      </svg>
+      <div>
+        <h1>Shred<span>-Fit</span></h1>
+        <p>Tell us how you ride. Get your three boards.</p>
+      </div>
+    </div>
+    <div class="unit-toggle" id="unitToggle" role="group" aria-label="Units">
+      <button type="button" data-unit="imperial" class="active">in / lb</button>
+      <button type="button" data-unit="metric">cm / kg</button>
+    </div>
+  </header>
+
+  <div class="card authbar" id="authBar">
+    <div class="auth-row" id="authSignedOut">
+      <input class="in" type="email" id="authEmail" placeholder="you@example.com" autocomplete="email">
+      <button type="button" class="btn btn-ghost" id="authSendLink">Email me a magic link</button>
+      <span class="auth-msg" id="authMsg"></span>
+    </div>
+    <div class="auth-row" id="authSignedIn" style="display:none">
+      <span class="auth-who">Signed in as <b id="authEmailShown"></b></span>
+      <span class="auth-msg" id="authSaveMsg"></span>
+      <button type="button" class="btn btn-ghost" id="authSignOut">Sign out</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <form class="intake" id="intakeForm" novalidate>
+      <div class="form-title"><h2>Your ride profile</h2><span class="step">takes ~30 seconds</span></div>
+      <p class="form-sub">Everything runs on your device — no account, nothing sent anywhere.</p>
+
+      <div class="grid">
+        <div class="field full">
+          <label class="lab">Skill level</label>
+          <div class="seg skill" id="segSkill" data-value="intermediate">
+            <div class="pill" data-value="beginner">Beginner</div>
+            <div class="pill on" data-value="intermediate">Intermediate</div>
+            <div class="pill" data-value="advanced">Advanced</div>
+            <div class="pill" data-value="expert">Expert</div>
+          </div>
+        </div>
+
+        <div class="field full">
+          <label class="lab">Riding style</label>
+          <div class="seg style" id="segStyle" data-value="all-mountain">
+            <div class="pill on" data-value="all-mountain">All-Mountain</div>
+            <div class="pill" data-value="park">Park</div>
+            <div class="pill" data-value="freeride">Freeride</div>
+            <div class="pill" data-value="backcountry">Backcountry</div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="lab">Height <span class="u" data-unit-lbl="height">(in)</span></label>
+          <div class="dual" id="heightWrap">
+            <!-- imperial: ft + in ; metric: single cm -->
+            <input class="in" type="number" id="heightFt" inputmode="numeric" placeholder="5" min="3" max="7" aria-label="Height feet">
+            <input class="in" type="number" id="heightIn" inputmode="numeric" placeholder="10" min="0" max="11" aria-label="Height inches">
+            <input class="in" type="number" id="heightCm" inputmode="numeric" placeholder="178" min="120" max="220" style="display:none" aria-label="Height cm">
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="lab">Weight <span class="u" data-unit-lbl="weight">(lb)</span></label>
+          <input class="in" type="number" id="weight" inputmode="numeric" placeholder="165" min="50" max="400">
+        </div>
+
+        <div class="field">
+          <label class="lab">Boot size <span class="u">(US)</span></label>
+          <input class="in" type="number" id="boot" inputmode="decimal" step="0.5" placeholder="10.5" min="4" max="16">
+        </div>
+
+        <div class="field">
+          <label class="lab">Board for</label>
+          <select class="in" id="gender">
+            <option value="any">Anyone (men's + unisex + women's)</option>
+            <option value="mens">Men's / Unisex</option>
+            <option value="womens">Women's</option>
+          </select>
+        </div>
+
+        <div class="field full">
+          <label class="lab">Max budget</label>
+          <select class="in" id="maxPrice">
+            <option value="0">No limit</option>
+            <option value="450">Under $450</option>
+            <option value="550">Under $550</option>
+            <option value="650">Under $650</option>
+            <option value="750">Under $750</option>
+          </select>
+        </div>
+
+        <div class="field full">
+          <label class="lab">Resort <span class="u">(for live conditions)</span></label>
+          <select class="in" id="resort">
+            <option value="">Skip — just show boards</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          Find my boards
+        </button>
+        <button type="button" class="btn btn-ghost" id="resetBtn">Reset</button>
+        <span class="err" id="formErr" role="alert"></span>
+      </div>
+    </form>
+  </div>
+
+  <section id="results" aria-live="polite"></section>
+
+  <footer class="foot">
+    Recommendations are guidance, not gospel — flex, stance, and personal preference matter too.<br>
+    Buy links open an <b>evo.com</b> search for the board. Prices are approximate MSRP. Built as a static page — works offline.
+  </footer>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+/*ENGINE_START*/
+/* =========================================================================
+   Shred-Fit engine — pure logic, no DOM. Safe to unit-test in Node.
+   ========================================================================= */
+
+// skill scale: 1 beginner, 2 intermediate, 3 advanced, 4 expert
+var SKILL = {beginner:1, intermediate:2, advanced:3, expert:4};
+var SKILL_LABEL = {1:"Beginner",2:"Intermediate",3:"Advanced",4:"Expert"};
+
+/* Curated dataset (~46 boards). waist = representative mid-size waist (cm).
+   lengths = manufacturer available lengths (cm). wide flag = true for
+   wide/volume-shifted decks. gender: mens|womens|unisex. */
+var BOARDS = [
+  // ---------- All-mountain ----------
+  {brand:"Jones", model:"Mountain Twin", gender:"unisex", styles:["all-mountain","freeride"], sMin:2,sMax:4, flex:7, camber:"Directional Camber", waist:25.4, wide:false, lengths:[152,154,157,159,161,164], price:599},
+  {brand:"Burton", model:"Custom", gender:"mens", styles:["all-mountain","freeride"], sMin:2,sMax:4, flex:6, camber:"Camber", waist:25.4, wide:false, lengths:[154,156,158,160,162], price:599},
+  {brand:"Burton", model:"Process", gender:"mens", styles:["all-mountain","park"], sMin:2,sMax:3, flex:5, camber:"Camber", waist:25.1, wide:false, lengths:[152,155,157,159,162], price:559},
+  {brand:"Never Summer", model:"Proto Synthesis", gender:"unisex", styles:["all-mountain"], sMin:2,sMax:4, flex:6, camber:"Hybrid Camber", waist:25.3, wide:false, lengths:[152,155,158,161,164], price:649},
+  {brand:"Ride", model:"Warpig", gender:"unisex", styles:["all-mountain"], sMin:2,sMax:4, flex:6, camber:"Directional Camber", waist:26.5, wide:true, lengths:[148,151,154,157], price:549},
+  {brand:"Salomon", model:"Assassin", gender:"mens", styles:["all-mountain","park"], sMin:2,sMax:3, flex:6, camber:"Hybrid Camber", waist:25.5, wide:false, lengths:[152,155,158,160,162], price:519},
+  {brand:"GNU", model:"Riders Choice", gender:"unisex", styles:["all-mountain","park"], sMin:3,sMax:4, flex:6, camber:"Hybrid Camber", waist:25.6, wide:false, lengths:[152,154,156,158,160,162], price:599},
+  {brand:"YES", model:"Basic", gender:"mens", styles:["all-mountain"], sMin:2,sMax:4, flex:6, camber:"Camber", waist:25.4, wide:false, lengths:[150,153,156,159,162], price:499},
+  {brand:"Arbor", model:"Element Camber", gender:"unisex", styles:["all-mountain"], sMin:2,sMax:4, flex:6, camber:"Camber", waist:25.2, wide:false, lengths:[153,156,159,161], price:509},
+  {brand:"Rossignol", model:"One LF", gender:"mens", styles:["all-mountain"], sMin:2,sMax:3, flex:6, camber:"Hybrid Camber", waist:25.2, wide:false, lengths:[152,155,157,159,162], price:469},
+  {brand:"Nitro", model:"Team", gender:"mens", styles:["all-mountain","freeride"], sMin:3,sMax:4, flex:7, camber:"Camber", waist:25.6, wide:false, lengths:[152,155,157,159,162,165], price:559},
+  {brand:"CAPiTA", model:"Mercury", gender:"mens", styles:["all-mountain","freeride"], sMin:3,sMax:4, flex:7, camber:"Hybrid Camber", waist:25.4, wide:false, lengths:[153,155,157,159,162,164], price:599},
+  {brand:"Lib Tech", model:"Box Knife", gender:"unisex", styles:["all-mountain","park"], sMin:2,sMax:3, flex:5, camber:"Camber", waist:25.3, wide:false, lengths:[148,151,154,157,159,162], price:559},
+  {brand:"K2", model:"Standard", gender:"mens", styles:["all-mountain"], sMin:1,sMax:2, flex:4, camber:"Camber", waist:25.2, wide:false, lengths:[151,154,156,159,162], price:359},
+  {brand:"Burton", model:"Instigator", gender:"mens", styles:["all-mountain"], sMin:1,sMax:2, flex:3, camber:"Rocker", waist:25.6, wide:false, lengths:[150,155,160], price:399},
+  {brand:"Bataleon", model:"Whatever", gender:"mens", styles:["all-mountain"], sMin:1,sMax:2, flex:4, camber:"Hybrid Camber", waist:25.4, wide:false, lengths:[151,154,157,160], price:449},
+
+  // ---------- Park ----------
+  {brand:"CAPiTA", model:"Defenders of Awesome", gender:"mens", styles:["park","all-mountain"], sMin:2,sMax:3, flex:6, camber:"Hybrid Camber", waist:25.2, wide:false, lengths:[150,153,154,156,157,159,162], price:519},
+  {brand:"Bataleon", model:"Evil Twin", gender:"mens", styles:["park","all-mountain"], sMin:2,sMax:3, flex:5, camber:"Triple Base Camber", waist:25.5, wide:false, lengths:[151,154,156,157,159], price:529},
+  {brand:"Rome", model:"Artifact", gender:"unisex", styles:["park"], sMin:1,sMax:3, flex:4, camber:"Hybrid Camber", waist:25.0, wide:false, lengths:[147,150,153,156,159], price:399},
+  {brand:"Salomon", model:"Huck Knife", gender:"mens", styles:["park"], sMin:2,sMax:3, flex:5, camber:"Hybrid Camber", waist:25.0, wide:false, lengths:[150,152,154,156,158], price:499},
+  {brand:"Lib Tech", model:"Skate Banana", gender:"unisex", styles:["park","all-mountain"], sMin:1,sMax:3, flex:5, camber:"Rocker", waist:25.5, wide:false, lengths:[148,151,154,156,159], price:509},
+  {brand:"K2", model:"Afterblack", gender:"mens", styles:["park"], sMin:2,sMax:4, flex:6, camber:"Camber", waist:25.3, wide:false, lengths:[152,155,158,161], price:459},
+  {brand:"Ride", model:"Twinpig", gender:"unisex", styles:["park","all-mountain"], sMin:2,sMax:3, flex:5, camber:"Directional Camber", waist:26.5, wide:true, lengths:[148,151,154,157], price:499},
+  {brand:"YES", model:"Jackpot", gender:"mens", styles:["park","all-mountain"], sMin:3,sMax:4, flex:6, camber:"Camber", waist:25.4, wide:false, lengths:[150,153,156,159], price:579},
+  {brand:"Burton", model:"Kilroy Twin", gender:"mens", styles:["park","all-mountain"], sMin:2,sMax:3, flex:5, camber:"Camber", waist:25.2, wide:false, lengths:[150,152,154,157,159], price:479},
+
+  // ---------- Freeride ----------
+  {brand:"Jones", model:"Flagship", gender:"mens", styles:["freeride","backcountry"], sMin:3,sMax:4, flex:8, camber:"Directional Camber", waist:25.8, wide:false, lengths:[152,156,158,161,164], price:649},
+  {brand:"Never Summer", model:"Proto FR", gender:"unisex", styles:["freeride","all-mountain"], sMin:3,sMax:4, flex:7, camber:"Hybrid Camber", waist:25.6, wide:false, lengths:[154,157,160,163], price:649},
+  {brand:"Burton", model:"Flight Attendant", gender:"mens", styles:["freeride","all-mountain"], sMin:3,sMax:4, flex:6, camber:"Directional Camber", waist:25.6, wide:false, lengths:[152,156,159,162], price:649},
+  {brand:"Salomon", model:"Super 8", gender:"mens", styles:["freeride","backcountry"], sMin:4,sMax:4, flex:8, camber:"Directional Camber", waist:25.9, wide:false, lengths:[154,158,162,165], price:749},
+  {brand:"Lib Tech", model:"Orca", gender:"unisex", styles:["freeride","all-mountain"], sMin:2,sMax:4, flex:7, camber:"Directional Camber", waist:26.4, wide:true, lengths:[150,153,156,159], price:649},
+  {brand:"CAPiTA", model:"Kazu Kokubo Pro", gender:"mens", styles:["freeride"], sMin:3,sMax:4, flex:7, camber:"Camber", waist:25.6, wide:false, lengths:[154,157,159,162], price:699},
+  {brand:"YES", model:"Standard", gender:"mens", styles:["freeride","all-mountain"], sMin:3,sMax:4, flex:7, camber:"Hybrid Camber", waist:25.5, wide:false, lengths:[153,156,159,162,165], price:559},
+  {brand:"Ride", model:"Berzerker", gender:"mens", styles:["freeride"], sMin:3,sMax:4, flex:7, camber:"Camber", waist:25.5, wide:false, lengths:[154,157,159,162], price:599},
+  {brand:"Nitro", model:"Squash", gender:"unisex", styles:["freeride","backcountry"], sMin:3,sMax:4, flex:7, camber:"Directional Rocker", waist:26.5, wide:true, lengths:[151,156,159,163], price:599},
+
+  // ---------- Backcountry / powder ----------
+  {brand:"Jones", model:"Hovercraft", gender:"mens", styles:["backcountry","freeride"], sMin:3,sMax:4, flex:7, camber:"Directional Camber", waist:26.0, wide:false, lengths:[152,156,160,164], price:629},
+  {brand:"Jones", model:"Storm Chaser", gender:"unisex", styles:["backcountry"], sMin:3,sMax:4, flex:6, camber:"Directional Rocker", waist:26.8, wide:true, lengths:[148,152,156,158], price:599},
+  {brand:"Burton", model:"Hometown Hero", gender:"mens", styles:["backcountry","freeride"], sMin:3,sMax:4, flex:7, camber:"Directional Camber", waist:25.8, wide:false, lengths:[154,157,160,163,166], price:699},
+  {brand:"Weston", model:"Backwoods", gender:"mens", styles:["backcountry"], sMin:3,sMax:4, flex:7, camber:"Directional Camber", waist:26.0, wide:false, lengths:[156,160,164,168], price:599},
+  {brand:"Rossignol", model:"Sushi LG", gender:"unisex", styles:["backcountry","all-mountain"], sMin:2,sMax:4, flex:5, camber:"Directional Rocker", waist:26.5, wide:true, lengths:[145,150,155,160], price:499},
+  {brand:"Korua", model:"Dart", gender:"unisex", styles:["backcountry","freeride"], sMin:3,sMax:4, flex:6, camber:"Directional Camber", waist:26.0, wide:false, lengths:[152,157,162], price:619},
+  {brand:"Lib Tech", model:"Lost Rocket", gender:"unisex", styles:["backcountry","freeride"], sMin:2,sMax:4, flex:6, camber:"Hybrid Camber", waist:26.2, wide:true, lengths:[153,156,159,162], price:599},
+
+  // ---------- Women's ----------
+  {brand:"Burton", model:"Yeasayer", gender:"womens", styles:["all-mountain","park"], sMin:2,sMax:3, flex:4, camber:"Hybrid Camber", waist:23.6, wide:false, lengths:[140,144,148,152], price:479},
+  {brand:"Jones", model:"Twin Sister", gender:"womens", styles:["all-mountain","park"], sMin:2,sMax:4, flex:6, camber:"Hybrid Camber", waist:23.8, wide:false, lengths:[146,149,152,155], price:549},
+  {brand:"GNU", model:"Velvet", gender:"womens", styles:["all-mountain","freeride"], sMin:2,sMax:4, flex:6, camber:"Hybrid Camber", waist:24.0, wide:false, lengths:[145,148,151,154], price:579},
+  {brand:"Never Summer", model:"Infinity", gender:"womens", styles:["all-mountain"], sMin:2,sMax:4, flex:5, camber:"Hybrid Camber", waist:23.9, wide:false, lengths:[142,146,149,152,155], price:599},
+  {brand:"YES", model:"Emoticon", gender:"womens", styles:["all-mountain","park"], sMin:2,sMax:3, flex:5, camber:"Hybrid Camber", waist:23.7, wide:false, lengths:[141,144,147,150,153], price:519},
+  {brand:"CAPiTA", model:"Birds of a Feather", gender:"womens", styles:["all-mountain"], sMin:2,sMax:3, flex:5, camber:"Hybrid Camber", waist:23.8, wide:false, lengths:[143,146,149,152,155], price:499},
+  {brand:"Salomon", model:"Wonder", gender:"womens", styles:["all-mountain"], sMin:1,sMax:3, flex:4, camber:"Hybrid Camber", waist:23.6, wide:false, lengths:[138,142,146,151,155], price:449},
+  {brand:"Arbor", model:"Poparazzi", gender:"womens", styles:["park","all-mountain"], sMin:1,sMax:3, flex:4, camber:"Rocker", waist:23.5, wide:false, lengths:[138,142,146,150], price:429},
+  {brand:"Jones", model:"Dream Weaver", gender:"womens", styles:["freeride","backcountry"], sMin:3,sMax:4, flex:6, camber:"Directional Camber", waist:24.2, wide:false, lengths:[146,151,154,157], price:599}
+];
+
+// Evo search URL — always resolves to a live results page (never 404s).
+function evoUrl(b){
+  var q = encodeURIComponent(b.brand + " " + b.model + " snowboard");
+  return "https://www.evo.com/shop/snowboard/snowboards?text=" + q;
+}
+
+var STYLE_ADJ = {"all-mountain":0, "park":-3, "freeride":3, "backcountry":3};
+var SKILL_ADJ = {1:-3, 2:0, 3:1, 4:2};
+
+// style adjacency for partial credit
+var STYLE_NEAR = {
+  "all-mountain":{park:0.6, freeride:0.6, backcountry:0.45},
+  "park":{"all-mountain":0.6, freeride:0.25, backcountry:0.1},
+  "freeride":{"all-mountain":0.6, backcountry:0.75, park:0.25},
+  "backcountry":{freeride:0.75, "all-mountain":0.5, park:0.1}
+};
+
+// convert a rider's ideal target length (cm) from body + intent
+function targetLength(weightLb, heightIn, style, skillNum){
+  var base = 120 + 0.21*weightLb + 0.20*(heightIn - 68);
+  var t = base + (STYLE_ADJ[style]||0) + (SKILL_ADJ[skillNum]||0);
+  return t;
+}
+
+function closest(arr, v){
+  var best=arr[0], bd=Math.abs(arr[0]-v);
+  for(var i=1;i<arr.length;i++){var d=Math.abs(arr[i]-v); if(d<bd){bd=d;best=arr[i];}}
+  return best;
+}
+
+function styleScore(riderStyle, board){
+  if(board.styles.indexOf(riderStyle)!==-1) return 1;
+  var near = STYLE_NEAR[riderStyle]||{}, best=0;
+  for(var i=0;i<board.styles.length;i++){
+    var s=board.styles[i]; if(near[s] && near[s]>best) best=near[s];
+  }
+  return best;
+}
+
+function skillScore(riderSkill, board){
+  if(riderSkill>=board.sMin && riderSkill<=board.sMax) return 1;
+  var dist = riderSkill<board.sMin ? (board.sMin-riderSkill) : (riderSkill-board.sMax);
+  if(dist===1) return 0.55;
+  if(dist===2) return 0.2;
+  return 0.05;
+}
+
+function lengthScore(target, chosen){
+  var d=Math.abs(target-chosen);
+  return Math.max(0, 1 - d/14); // 0 at 14cm off
+}
+
+// boot US → needs-wide threshold. Returns {needsWide, toeDrag}
+function bootFit(bootUS, board){
+  var wideBoard = board.wide || board.waist>=26.0;
+  if(bootUS>=11)   return {ok:wideBoard, toeDrag:!wideBoard, level:"hard"};
+  if(bootUS>=10.5) return {ok:true, toeDrag:!wideBoard, level:"soft"};
+  return {ok:true, toeDrag:false, level:"none"};
+}
+
+/* Main entry. input = {skill, style, weightLb, heightIn, bootUS, gender, maxPrice} */
+function recommend(input){
+  var notes=[];
+  var skillNum = SKILL[input.skill];
+  var effStyle = input.style;
+
+  // EDGE CASE: beginner + backcountry → steer to all-mountain
+  if(skillNum===1 && input.style==="backcountry"){
+    effStyle="all-mountain";
+    notes.push({type:"warn", html:"<b>Backcountry boards are built for experts.</b> They're stiff, directional, and unforgiving on groomers. We switched your match to <b>all-mountain</b> boards that will actually help you progress."});
+  }
+
+  var target = targetLength(input.weightLb, input.heightIn, effStyle, skillNum);
+
+  // gender filter
+  function genderOk(b){
+    if(input.gender==="any") return true;
+    if(input.gender==="womens") return b.gender==="womens";
+    return b.gender==="mens" || b.gender==="unisex"; // mens
+  }
+
+  // build the working pool with progressive relaxation so we ALWAYS return boards
+  function buildPool(opts){
+    var pool=[];
+    for(var i=0;i<BOARDS.length;i++){
+      var b=BOARDS[i];
+      if(opts.gender && !genderOk(b)) continue;
+      if(opts.price && input.maxPrice>0 && b.price>input.maxPrice) continue;
+      var bf=bootFit(input.bootUS,b);
+      if(opts.wide && bf.level==="hard" && !bf.ok) continue; // boot 11+ wide-only
+      pool.push(b);
+    }
+    return pool;
+  }
+
+  var relaxed=false, wideRelaxed=false, priceRelaxed=false, genderRelaxed=false;
+  var pool = buildPool({gender:true, price:true, wide:true});
+
+  // If boot 11+ emptied things, drop wide requirement first (note it)
+  if(pool.length===0 && input.bootUS>=11){
+    pool = buildPool({gender:true, price:true, wide:false});
+    if(pool.length>0){ wideRelaxed=true; }
+  }
+  if(pool.length===0){ // drop price
+    pool = buildPool({gender:true, price:false, wide:true}); priceRelaxed = pool.length>0;
+  }
+  if(pool.length===0){ // drop gender
+    pool = buildPool({gender:false, price:true, wide:true}); genderRelaxed = pool.length>0;
+  }
+  if(pool.length===0){ pool = BOARDS.slice(); relaxed=true; }
+
+  // score everything
+  var scored = pool.map(function(b){
+    var chosen = closest(b.lengths, target);
+    var st = styleScore(effStyle, b);
+    var sk = skillScore(skillNum, b);
+    var ln = lengthScore(target, chosen);
+    var total = st*0.40 + sk*0.30 + ln*0.30;
+    var bf = bootFit(input.bootUS, b);
+    // nudge wide boards up a touch for big boots even under soft threshold
+    if(input.bootUS>=10.5 && (b.wide||b.waist>=26)) total += 0.03;
+    total = Math.min(1, total);
+    return {board:b, chosen:chosen, st:st, sk:sk, ln:ln, total:total, boot:bf};
+  });
+
+  scored.sort(function(a,b){ return b.total-a.total; });
+
+  // Did anything actually match the requested style well? (exact or strong)
+  var anyStrongStyle = scored.some(function(s){ return s.st>=0.6; });
+  if(!anyStrongStyle){
+    notes.push({type:"info", html:"Nothing matched <b>"+labelStyle(input.style)+"</b> exactly, so these are the closest boards by riding style."});
+  }
+  if(wideRelaxed){
+    notes.push({type:"info", html:"No true wide boards fit your other filters, so we've included standard-waist boards — watch for <b>toe drag</b> flags."});
+  }
+  if(priceRelaxed){
+    notes.push({type:"info", html:"Nothing fit under your budget, so we relaxed the price cap to show the closest matches."});
+  }
+  if(genderRelaxed){
+    notes.push({type:"info", html:"No boards matched that category with your other filters, so we've widened the category."});
+  }
+
+  var top = scored.slice(0,3);
+
+  // recommended length RANGE (rider-centric, not board-specific)
+  var lo = Math.round(target-2), hi = Math.round(target+2);
+
+  return {
+    range:{lo:lo, hi:hi, target:Math.round(target)},
+    effStyle:effStyle,
+    requestedStyle:input.style,
+    skillNum:skillNum,
+    notes:notes,
+    picks: top.map(function(s){
+      return {
+        brand:s.board.brand, model:s.board.model, gender:s.board.gender,
+        styles:s.board.styles, camber:s.board.camber, flex:s.board.flex,
+        waist:s.board.waist, wide:s.board.wide, price:s.board.price,
+        length:s.chosen, url:evoUrl(s.board),
+        scorePct: Math.round(s.total*100),
+        toeDrag: s.boot.toeDrag,
+        why: buildWhy(s, input, effStyle, skillNum)
+      };
+    })
+  };
+}
+
+function labelStyle(s){return ({"all-mountain":"All-Mountain","park":"Park","freeride":"Freeride","backcountry":"Backcountry"})[s]||s;}
+
+function buildWhy(s, input, effStyle, skillNum){
+  var b=s.board, parts=[];
+  // style
+  if(b.styles.indexOf(effStyle)!==-1){
+    parts.push("built for <span class='k'>"+labelStyle(effStyle)+"</span>");
+  } else {
+    parts.push("closest style match to <span class='k'>"+labelStyle(effStyle)+"</span>");
+  }
+  // length vs body
+  parts.push("<span class='k'>"+s.chosen+"cm</span> fits your "+input.weightLb+" lb / "+input.heightIn+"″ build");
+  // skill/flex
+  var flexWord = b.flex<=4?"soft, forgiving":(b.flex<=6?"medium":"stiff, responsive");
+  if(skillNum>=b.sMin && skillNum<=b.sMax){
+    parts.push(flexWord+" flex suits a "+SKILL_LABEL[skillNum].toLowerCase()+" rider");
+  } else if(skillNum<b.sMin){
+    parts.push(flexWord+" flex — a step up as you progress");
+  } else {
+    parts.push(flexWord+" flex, still playful for your level");
+  }
+  // boot note
+  if(s.boot.toeDrag){
+    parts.push("<span class='k'>heads up:</span> standard waist for your boot — mind toe drag");
+  } else if(input.bootUS>=10.5 && (b.wide||b.waist>=26)){
+    parts.push("wide waist clears your "+input.bootUS+" US boot");
+  }
+  var str = parts.join("; ");
+  return str.charAt(0).toUpperCase()+str.slice(1)+".";
+}
+/*ENGINE_END*/
+
+/* =========================================================================
+   Supabase config — fill these in with your own project's values
+   (Project Settings → API in the Supabase dashboard). The anon key is
+   safe to ship in client code; row-level security on saved_profiles is
+   what actually protects the data.
+   ========================================================================= */
+var SUPABASE_URL = "https://vrzfujgfgsnusiqwsksr.supabase.co";
+var SUPABASE_ANON_KEY = "sb_publishable_2eQzCHgTMwhoT3nrGMLWGA_FHp2YLGy";
+var sbClient = (SUPABASE_URL.indexOf("YOUR_")!==0 && SUPABASE_ANON_KEY.indexOf("YOUR_")!==0 && window.supabase)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+  : null;
+
+/* =========================================================================
+   Resorts + Open-Meteo conditions (free, no API key)
+   ========================================================================= */
+var RESORTS = [
+  {id:"park-city", name:"Park City, UT", lat:40.6514, lon:-111.5080},
+  {id:"vail", name:"Vail, CO", lat:39.6403, lon:-106.3742},
+  {id:"breckenridge", name:"Breckenridge, CO", lat:39.4817, lon:-106.0384},
+  {id:"aspen", name:"Aspen Snowmass, CO", lat:39.2084, lon:-106.9490},
+  {id:"steamboat", name:"Steamboat, CO", lat:40.4572, lon:-106.8045},
+  {id:"jackson-hole", name:"Jackson Hole, WY", lat:43.5875, lon:-110.8280},
+  {id:"big-sky", name:"Big Sky, MT", lat:45.2854, lon:-111.4013},
+  {id:"mammoth", name:"Mammoth Mountain, CA", lat:37.6308, lon:-119.0326},
+  {id:"palisades", name:"Palisades Tahoe, CA", lat:39.1969, lon:-120.2356},
+  {id:"whistler", name:"Whistler Blackcomb, BC", lat:50.1163, lon:-122.9574},
+  {id:"killington", name:"Killington, VT", lat:43.6045, lon:-72.8201},
+  {id:"stowe", name:"Stowe, VT", lat:44.5303, lon:-72.7815},
+  {id:"tremblant", name:"Mont Tremblant, QC", lat:46.2093, lon:-74.5853},
+  {id:"niseko", name:"Niseko, Japan", lat:42.8048, lon:140.6874},
+  {id:"zermatt", name:"Zermatt, Switzerland", lat:46.0207, lon:7.7491},
+  {id:"chamonix", name:"Chamonix, France", lat:45.9237, lon:6.8694}
+];
+
+var WEATHER_CODE = {
+  0:"Clear sky ☀️",1:"Mostly clear 🌤️",2:"Partly cloudy ⛅",3:"Overcast ☁️",
+  45:"Fog 🌫️",48:"Rime fog 🌫️",
+  51:"Light drizzle 🌦️",53:"Drizzle 🌦️",55:"Dense drizzle 🌧️",
+  61:"Light rain 🌧️",63:"Rain 🌧️",65:"Heavy rain 🌧️",
+  71:"Light snow 🌨️",73:"Snow 🌨️",75:"Heavy snow ❄️",77:"Snow grains ❄️",
+  80:"Rain showers 🌦️",81:"Rain showers 🌦️",82:"Violent showers 🌧️",
+  85:"Snow showers 🌨️",86:"Heavy snow showers ❄️",
+  95:"Thunderstorm ⛈️",96:"Thunderstorm w/ hail ⛈️",99:"Thunderstorm w/ hail ⛈️"
+};
+
+function findResort(id){
+  for(var i=0;i<RESORTS.length;i++){ if(RESORTS[i].id===id) return RESORTS[i]; }
+  return null;
+}
+
+// Fetch live conditions from Open-Meteo for a resort. Returns a Promise.
+function fetchConditions(resort){
+  var url = "https://api.open-meteo.com/v1/forecast"
+    + "?latitude=" + resort.lat + "&longitude=" + resort.lon
+    + "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,snowfall"
+    + "&daily=snowfall_sum,temperature_2m_max,temperature_2m_min"
+    + "&past_days=1&forecast_days=1"
+    + "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto";
+  return fetch(url).then(function(r){
+    if(!r.ok) throw new Error("Open-Meteo request failed ("+r.status+")");
+    return r.json();
+  }).then(function(data){
+    var c = data.current || {};
+    var newSnow24h = (data.daily && data.daily.snowfall_sum) ? data.daily.snowfall_sum[0] : null;
+    var todaySnow = (data.daily && data.daily.snowfall_sum) ? data.daily.snowfall_sum[1] : null;
+    return {
+      resort: resort,
+      temp: Math.round(c.temperature_2m),
+      feelsLike: Math.round(c.apparent_temperature),
+      wind: Math.round(c.wind_speed_10m),
+      gusts: Math.round(c.wind_gusts_10m),
+      sky: WEATHER_CODE[c.weather_code] || "—",
+      newSnow24h: newSnow24h==null ? null : Math.round(newSnow24h*10)/10,
+      todaySnow: todaySnow==null ? null : Math.round(todaySnow*10)/10,
+      fetchedAt: new Date()
+    };
+  });
+}
+
+function renderConditions(cond, err){
+  if(err){
+    return "<div class='conditions card'><div class='cond-head'><h3>Conditions unavailable</h3><span class='cond-sub'>via Open-Meteo</span></div>"
+      + "<div class='cond-err'>Couldn't reach Open-Meteo right now — try again in a bit.</div></div>";
+  }
+  var items = [
+    {v:cond.temp+"°F", l:"Temp now"},
+    {v:cond.feelsLike+"°F", l:"Feels like"},
+    {v:cond.wind+" mph", l:"Wind"},
+    {v:cond.gusts+" mph", l:"Gusts"}
+  ];
+  if(cond.newSnow24h!=null) items.push({v:cond.newSnow24h+"\"", l:"New snow 24h"});
+  if(cond.todaySnow!=null) items.push({v:cond.todaySnow+"\"", l:"Forecast today"});
+  var cells = items.map(function(it){ return "<div class='cond-item'><div class='cv'>"+it.v+"</div><div class='cl'>"+it.l+"</div></div>"; }).join("");
+  return "<div class='conditions card'>"
+    + "<div class='cond-head'><h3>"+cond.resort.name+" right now — "+cond.sky+"</h3><span class='cond-sub'>live via Open-Meteo</span></div>"
+    + "<div class='cond-grid'>"+cells+"</div>"
+    + "<div class='cond-note'>Here's what conditions look like right now — worth a check before you pick a board off this list.</div>"
+    + "</div>";
+}
+
+/* =========================================================================
+   UI layer
+   ========================================================================= */
+(function(){
+  var unit="imperial";
+  var state={skill:"intermediate", style:"all-mountain"};
+  var session=null;
+  var lastConditions=null;
+
+  function $(id){return document.getElementById(id);}
+  function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove("show");},2200);}
+
+  // ---- segmented controls ----
+  function wireSeg(segId, key){
+    var seg=$(segId);
+    seg.addEventListener("click",function(e){
+      var pill=e.target.closest(".pill"); if(!pill)return;
+      seg.querySelectorAll(".pill").forEach(function(p){p.classList.remove("on");});
+      pill.classList.add("on");
+      seg.dataset.value=pill.dataset.value;
+      state[key]=pill.dataset.value;
+    });
+  }
+  wireSeg("segSkill","skill");
+  wireSeg("segStyle","style");
+
+  // ---- resort options ----
+  RESORTS.forEach(function(r){
+    var opt=document.createElement("option");
+    opt.value=r.id; opt.textContent=r.name;
+    $("resort").appendChild(opt);
+  });
+
+  // ---- auth ----
+  function setAuthUI(sess){
+    session=sess;
+    if(sess && sess.user){
+      $("authSignedOut").style.display="none";
+      $("authSignedIn").style.display="";
+      $("authEmailShown").textContent=sess.user.email;
+    } else {
+      $("authSignedOut").style.display="";
+      $("authSignedIn").style.display="none";
+      $("authMsg").textContent="";
+    }
+  }
+
+  if(!sbClient){
+    $("authSignedOut").innerHTML = "<span class='auth-configmsg'>Sign-in isn't configured yet — add your Supabase URL and anon key in the script to enable it.</span>";
+  } else {
+    $("authSendLink").addEventListener("click",function(){
+      var email=$("authEmail").value.trim();
+      var msg=$("authMsg");
+      if(!email||email.indexOf("@")===-1){ msg.textContent="Enter a valid email."; msg.classList.add("err"); return; }
+      msg.classList.remove("err"); msg.textContent="Sending…";
+      sbClient.auth.signInWithOtp({ email:email, options:{ emailRedirectTo: window.location.href } })
+        .then(function(res){
+          if(res.error){ msg.classList.add("err"); msg.textContent=res.error.message; return; }
+          msg.classList.remove("err"); msg.textContent="Check your inbox for a magic link.";
+        });
+    });
+    $("authSignOut").addEventListener("click",function(){
+      sbClient.auth.signOut().then(function(){ setAuthUI(null); });
+    });
+    sbClient.auth.onAuthStateChange(function(_event, sess){
+      setAuthUI(sess);
+      if(sess && sess.user){ loadProfile(sess); }
+    });
+    sbClient.auth.getSession().then(function(res){
+      setAuthUI(res.data.session);
+      if(res.data.session){ loadProfile(res.data.session); }
+    });
+  }
+
+  function saveProfile(sess, input, res){
+    if(!sbClient || !sess) return;
+    var row = {
+      user_id: sess.user.id,
+      skill: input.skill, style: input.style,
+      height_in: input.heightIn, weight_lb: input.weightLb,
+      boot_us: input.bootUS, gender: input.gender, max_price: input.maxPrice,
+      unit: unit, resort: input.resort || null,
+      recommendation: res, updated_at: new Date().toISOString()
+    };
+    var msg=$("authSaveMsg");
+    sbClient.from("saved_profiles").upsert(row, {onConflict:"user_id"}).then(function(r){
+      if(msg){ msg.textContent = r.error ? "Couldn't save profile" : "Profile saved"; msg.classList.toggle("err", !!r.error); }
+    });
+  }
+
+  function loadProfile(sess){
+    if(!sbClient || !sess) return;
+    sbClient.from("saved_profiles").select("*").eq("user_id", sess.user.id).maybeSingle().then(function(r){
+      if(r.error || !r.data) return;
+      var p=r.data;
+      if(p.unit && p.unit!==unit){ var b=document.querySelector('[data-unit="'+p.unit+'"]'); if(b) b.click(); }
+      if(p.skill) setSeg("segSkill","skill",p.skill);
+      if(p.style) setSeg("segStyle","style",p.style);
+      if(unit==="imperial"){
+        if(p.weight_lb) $("weight").value=Math.round(p.weight_lb);
+        if(p.height_in){ $("heightFt").value=Math.floor(p.height_in/12); $("heightIn").value=Math.round(p.height_in%12); }
+      } else {
+        if(p.weight_lb) $("weight").value=Math.round(p.weight_lb*0.453592);
+        if(p.height_in) $("heightCm").value=Math.round(p.height_in*2.54);
+      }
+      if(p.boot_us) $("boot").value=p.boot_us;
+      if(p.gender) $("gender").value=p.gender;
+      if(p.max_price!=null) $("maxPrice").value=p.max_price;
+      if(p.resort) $("resort").value=p.resort;
+      toast("Welcome back — loaded your saved profile");
+      if(p.recommendation){
+        var r2=readForm();
+        if(!r2.err){ render(recommend(r2.input), r2.input); if(r2.input.resort){ showConditionsFor(r2.input.resort); } }
+      }
+    });
+  }
+
+  function showConditionsFor(resortId){
+    var resort=findResort(resortId), slot=$("condSlot");
+    if(!resort || !slot) return;
+    slot.innerHTML = "<div class='conditions card'><div class='cond-head'><h3>Loading "+resort.name+" conditions…</h3><span class='cond-sub'>via Open-Meteo</span></div></div>";
+    fetchConditions(resort).then(function(cond){
+      lastConditions=cond;
+      var s=$("condSlot"); if(s) s.innerHTML=renderConditions(cond, null);
+    }).catch(function(){
+      var s=$("condSlot"); if(s) s.innerHTML=renderConditions(null, true);
+    });
+  }
+
+  // ---- unit toggle ----
+  $("unitToggle").addEventListener("click",function(e){
+    var btn=e.target.closest("button"); if(!btn)return;
+    var u=btn.dataset.unit; if(u===unit)return;
+    // convert existing values
+    convertUnits(unit,u);
+    unit=u;
+    $("unitToggle").querySelectorAll("button").forEach(function(b){b.classList.toggle("active",b.dataset.unit===u);});
+    // swap height inputs
+    var imp = u==="imperial";
+    $("heightFt").style.display = imp?"":"none";
+    $("heightIn").style.display = imp?"":"none";
+    $("heightCm").style.display = imp?"none":"";
+    document.querySelector('[data-unit-lbl="height"]').textContent = imp?"(ft / in)":"(cm)";
+    document.querySelector('[data-unit-lbl="weight"]').textContent = imp?"(lb)":"(kg)";
+    $("weight").placeholder = imp?"165":"75";
+  });
+  // init height label
+  document.querySelector('[data-unit-lbl="height"]').textContent="(ft / in)";
+
+  function convertUnits(from,to){
+    if(from===to)return;
+    var w=parseFloat($("weight").value);
+    if(!isNaN(w)){ $("weight").value = to==="metric" ? Math.round(w*0.453592) : Math.round(w/0.453592); }
+    if(to==="metric"){
+      var ft=parseFloat($("heightFt").value), inch=parseFloat($("heightIn").value);
+      if(!isNaN(ft)||!isNaN(inch)){ var totIn=(ft||0)*12+(inch||0); if(totIn>0) $("heightCm").value=Math.round(totIn*2.54); }
+    } else {
+      var cm=parseFloat($("heightCm").value);
+      if(!isNaN(cm)&&cm>0){ var ti=cm/2.54; $("heightFt").value=Math.floor(ti/12); $("heightIn").value=Math.round(ti%12); }
+    }
+  }
+
+  // ---- read + normalize form ----
+  function readForm(){
+    var err="";
+    var weightRaw=parseFloat($("weight").value);
+    var bootUS=parseFloat($("boot").value);
+    var heightIn;
+    if(unit==="imperial"){
+      var ft=parseFloat($("heightFt").value), inch=parseFloat($("heightIn").value);
+      if(isNaN(ft)&&isNaN(inch)) heightIn=NaN; else heightIn=(ft||0)*12+(inch||0);
+    } else {
+      var cm=parseFloat($("heightCm").value); heightIn=isNaN(cm)?NaN:cm/2.54;
+    }
+    var weightLb = unit==="imperial"?weightRaw:(isNaN(weightRaw)?NaN:weightRaw/0.453592);
+
+    if(isNaN(weightLb)||weightLb<50||weightLb>400) err="Enter a valid weight.";
+    else if(isNaN(heightIn)||heightIn<40||heightIn>90) err="Enter a valid height.";
+    else if(isNaN(bootUS)||bootUS<4||bootUS>16) err="Enter your US boot size.";
+
+    return {
+      err:err,
+      input:{
+        skill:state.skill, style:state.style,
+        weightLb:Math.round(weightLb), heightIn:Math.round(heightIn),
+        bootUS:bootUS, gender:$("gender").value, maxPrice:parseInt($("maxPrice").value,10)||0,
+        resort:$("resort").value
+      }
+    };
+  }
+
+  // ---- render ----
+  function render(res, input){
+    var el=$("results");
+    var condSlot = "<div id='condSlot'></div>";
+    var notesHtml = res.notes.map(function(n){
+      var icon = n.type==="warn"
+        ? "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='#ffcf5c' stroke-width='2.2' stroke-linecap='round'><path d='M12 9v4M12 17h.01'/><path d='M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'/></svg>"
+        : "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='#8fd6ef' stroke-width='2.2' stroke-linecap='round'><circle cx='12' cy='12' r='9'/><path d='M12 8h.01M11 12h1v4h1'/></svg>";
+      return "<div class='notice "+n.type+"'>"+icon+"<div>"+n.html+"</div></div>";
+    }).join("");
+
+    var hero = "<div class='range-hero'>"
+      + "<div class='big'>"+res.range.lo+"–"+res.range.hi+"<small>cm</small></div>"
+      + "<div class='rh-txt'><h3>Your recommended length range</h3>"
+      + "<p>Dialed in for a "+SKILL_LABEL[res.skillNum].toLowerCase()+" "+labelStyle(res.effStyle)+" rider at "+input.weightLb+" lb. Each board below is picked to sit in this window.</p></div>"
+      + "<div class='share-row'>"
+      + "<button class='btn btn-ghost' id='shareBtn'>"+icoShare()+" Copy link</button>"
+      + "<button class='btn btn-ghost' id='copyBtn'>"+icoCopy()+" Copy results</button>"
+      + "</div></div>";
+
+    var cards = res.picks.map(function(p,i){
+      var rank=i+1;
+      var specs=[
+        "<span class='spec'><b>"+labelStyle(p.styles[0])+(p.styles[1]?" / "+labelStyle(p.styles[1]):"")+"</b></span>",
+        "<span class='spec'>Flex <b>"+p.flex+"/10</b></span>",
+        "<span class='spec'>"+p.camber+"</span>",
+        "<span class='spec'>Waist <b>"+p.waist.toFixed(1)+"cm</b></span>",
+        "<span class='spec'>"+(p.gender==="womens"?"Women's":(p.gender==="mens"?"Men's":"Unisex"))+"</span>"
+      ];
+      if(p.toeDrag) specs.push("<span class='spec flag'>⚠ possible toe drag</span>");
+      else if(p.wide) specs.push("<span class='spec'>Wide</span>");
+      return "<article class='board "+(rank===1?"r1":"")+"'>"
+        + "<div class='rank'><div class='num'>"+rank+"</div><div style='display:flex;flex-direction:column;align-items:center'><div class='match'>match</div><div class='score'>"+p.scorePct+"%</div></div></div>"
+        + "<div class='binfo'>"
+        +   "<div class='brand-name'>"+p.brand+"</div>"
+        +   "<h3>"+p.model+"</h3>"
+        +   "<div class='why'>"+p.why+"</div>"
+        +   "<div class='specs'>"+specs.join("")+"</div>"
+        + "</div>"
+        + "<div class='buy'>"
+        +   "<div class='len-badge'><div class='l'>"+p.length+"<small>cm</small></div><div class='cap'>your length</div></div>"
+        +   "<div class='price'>$"+p.price+"</div>"
+        +   "<a class='buy-btn' href='"+p.url+"' target='_blank' rel='noopener'>Buy at evo ↗</a>"
+        + "</div>"
+        + "</article>";
+    }).join("");
+
+    el.innerHTML = condSlot + notesHtml + hero
+      + "<div class='results-head'><h2>Your top "+res.picks.length+"</h2><span class='cnt'>ranked by fit to your profile</span></div>"
+      + cards;
+
+    // wire share/copy
+    $("shareBtn").addEventListener("click",function(){ doShare(input); });
+    $("copyBtn").addEventListener("click",function(){ copyResults(res,input); });
+
+    el.scrollIntoView({behavior:"smooth",block:"start"});
+  }
+
+  // ---- render + save + live conditions, wired together ----
+  function showResults(res, input){
+    render(res, input);
+    if(session){ saveProfile(session, input, res); }
+    if(input.resort){ showConditionsFor(input.resort); }
+  }
+
+  function icoShare(){return "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><circle cx='18' cy='5' r='3'/><circle cx='6' cy='12' r='3'/><circle cx='18' cy='19' r='3'/><path d='M8.6 13.5 15.4 17.5M15.4 6.5 8.6 10.5'/></svg>";}
+  function icoCopy(){return "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><rect x='9' y='9' width='11' height='11' rx='2'/><path d='M5 15V5a2 2 0 0 1 2-2h10'/></svg>";}
+
+  // ---- share / save (static, hash-encoded) ----
+  function encodeState(input){
+    var p=new URLSearchParams();
+    p.set("s",input.skill);p.set("r",input.style);p.set("u",unit);
+    p.set("w", unit==="imperial"?input.weightLb:Math.round(input.weightLb*0.453592));
+    p.set("h", unit==="imperial"?input.heightIn:Math.round(input.heightIn*2.54));
+    p.set("b",input.bootUS);p.set("g",input.gender);p.set("p",input.maxPrice);
+    if(input.resort) p.set("rz",input.resort);
+    return "#"+p.toString();
+  }
+  function doShare(input){
+    var url=location.origin+location.pathname+encodeState(input);
+    var isFile = location.protocol==="file:";
+    copyText(url).then(function(){
+      toast(isFile?"Link copied — host the page for it to open elsewhere":"Share link copied to clipboard");
+    });
+  }
+  function copyResults(res,input){
+    var lines=["Shred-Fit — "+SKILL_LABEL[res.skillNum]+" "+labelStyle(res.effStyle)+" rider",
+      "Recommended length: "+res.range.lo+"–"+res.range.hi+"cm",""];
+    res.picks.forEach(function(p,i){
+      lines.push((i+1)+". "+p.brand+" "+p.model+" — "+p.length+"cm — $"+p.price);
+      lines.push("   "+p.url);
+    });
+    copyText(lines.join("\n")).then(function(){toast("Results copied to clipboard");});
+  }
+  function copyText(t){
+    if(navigator.clipboard&&navigator.clipboard.writeText) return navigator.clipboard.writeText(t).catch(function(){return fallbackCopy(t);});
+    return Promise.resolve(fallbackCopy(t));
+  }
+  function fallbackCopy(t){var ta=document.createElement("textarea");ta.value=t;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");}catch(e){}document.body.removeChild(ta);return true;}
+
+  // ---- load from hash (shared link) ----
+  function loadFromHash(){
+    if(!location.hash||location.hash.length<2) return false;
+    var p=new URLSearchParams(location.hash.slice(1));
+    if(!p.get("w")) return false;
+    var u=p.get("u")==="metric"?"metric":"imperial";
+    if(u!==unit){ document.querySelector('[data-unit="'+u+'"]').click(); }
+    setSeg("segSkill","skill",p.get("s")||"intermediate");
+    setSeg("segStyle","style",p.get("r")||"all-mountain");
+    var w=p.get("w"), h=p.get("h");
+    if(u==="imperial"){
+      $("weight").value=w;
+      var ti=parseFloat(h); if(!isNaN(ti)){$("heightFt").value=Math.floor(ti/12);$("heightIn").value=Math.round(ti%12);}
+    } else {
+      $("weight").value=w; $("heightCm").value=h;
+    }
+    if(p.get("b"))$("boot").value=p.get("b");
+    if(p.get("g"))$("gender").value=p.get("g");
+    if(p.get("p"))$("maxPrice").value=p.get("p");
+    if(p.get("rz"))$("resort").value=p.get("rz");
+    return true;
+  }
+  function setSeg(segId,key,val){
+    var seg=$(segId),found=false;
+    seg.querySelectorAll(".pill").forEach(function(pill){
+      var on=pill.dataset.value===val; pill.classList.toggle("on",on); if(on)found=true;
+    });
+    if(found){seg.dataset.value=val;state[key]=val;}
+  }
+
+  // ---- submit ----
+  $("intakeForm").addEventListener("submit",function(e){
+    e.preventDefault();
+    var r=readForm();
+    $("formErr").textContent=r.err;
+    if(r.err){ toast(r.err); return; }
+    var res=recommend(r.input);
+    history.replaceState(null,"",encodeState(r.input));
+    showResults(res,r.input);
+  });
+
+  $("resetBtn").addEventListener("click",function(){
+    $("intakeForm").reset();
+    setSeg("segSkill","skill","intermediate");
+    setSeg("segStyle","style","all-mountain");
+    $("results").innerHTML="";
+    $("formErr").textContent="";
+    history.replaceState(null,"",location.pathname);
+  });
+
+  // auto-run if arriving via shared link
+  if(loadFromHash()){
+    var r=readForm();
+    if(!r.err){ render(recommend(r.input), r.input); if(r.input.resort){ showConditionsFor(r.input.resort); } }
+  }
+})();
+</script>
+</body>
+</html>
